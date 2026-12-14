@@ -25,3 +25,6 @@ src/mandala/assets
 *.sw?
 
 .env
+
+# Made by petalprogress-sms scripts/preview_random_mandala.py: real progress, sample answers. Never commit.
+public/dev-preview/
