@@ -89,13 +89,3 @@ export const ANSWERS_PRIVACY = {
 
 /** Where the marketing site lives (for Terms / Privacy links). */
 export const SITE_URL = "https://petalprogress.com";
-
-/** PetalProgress on Instagram. The side panel on the mandala page links here. */
-export const INSTAGRAM_HANDLE = "petalprogress.grow";
-export const INSTAGRAM_PROFILE_URL = `https://www.instagram.com/${INSTAGRAM_HANDLE}/`;
-
-/**
- * Whether the mandala page shows the Instagram side panel. Off until there is a post worth showing and the
- * texts service can supply it (see getInstagramPosts in api.ts). With it off the mandala is centred on its own.
- */
-export const SHOW_INSTAGRAM_PANEL = false;

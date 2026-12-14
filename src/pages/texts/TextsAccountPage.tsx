@@ -48,21 +48,16 @@ export default function TextsAccountPage() {
   }, [navigate]);
 
   const signOutLink = (
-    <span style={{ display: "flex", gap: 18 }}>
-      <Link to="/guided-journal/mandala" className={s.topLink}>
-        My mandala
-      </Link>
-      <button
-        type="button"
-        className={s.topLink}
-        onClick={async () => {
-          await signOut();
-          navigate("/guided-journal/signin", { replace: true });
-        }}
-      >
-        Sign out
-      </button>
-    </span>
+    <button
+      type="button"
+      className={s.topLink}
+      onClick={async () => {
+        await signOut();
+        navigate("/guided-journal/signin", { replace: true });
+      }}
+    >
+      Sign out
+    </button>
   );
 
   if (error) {

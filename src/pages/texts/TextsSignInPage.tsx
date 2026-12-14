@@ -23,7 +23,7 @@ export default function TextsSignInPage() {
         Welcome <em>back.</em>
       </h1>
       <p className={s.desc}>Enter the number you get your prompts on and we'll text you a code.</p>
-      <PhoneCodeForm onVerified={() => navigate("/guided-journal/mandala", { replace: true })} />
+      <PhoneCodeForm onVerified={() => navigate("/guided-journal/account", { replace: true })} />
       <ClaimLinkHelp />
     </TextsShell>
   );

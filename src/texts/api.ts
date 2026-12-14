@@ -23,12 +23,6 @@ import { clearDraft, loadDraft, newDraft, type SignupDraft } from "./draft";
 import { hoursForWindows, windowForHour } from "./schedule";
 
 export const DEMO = import.meta.env.VITE_TEXTS_DEMO === "true";
-/**
- * Dev only (`VITE_TEXTS_PREVIEW=true npm run dev`): the mandala page shows a real subscriber's progress, with
- * sample answers, from files made by petalprogress-sms scripts/preview_random_mandala.py. No sign-in, no
- * network. `import.meta.env.DEV` is false in a production build, so this is removed from what ships.
- */
-export const PREVIEW = import.meta.env.DEV && import.meta.env.VITE_TEXTS_PREVIEW === "true";
 const API_URL = (import.meta.env.VITE_TEXTS_API_URL ?? "").replace(/\/$/, "");
 
 export type SubscriptionStatus =
@@ -144,18 +138,6 @@ export async function verifyCode(phone: string, code: string) {
   if (DEMO) {
     if (!/^\d{6}$/.test(code)) throw new Error("That code didn't match. Check the text and try again.");
     demoPhone = phone;
-    // Signing in as a returning subscriber: give the demo someone to be, so settings has something to show.
-    if (!demoRead()) {
-      demoWrite({
-        phone,
-        displayName: "gentle_heron_42",
-        perWeek: 3,
-        sendWindows: ["morning"],
-        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "America/Chicago",
-        status: "active",
-        promptsDone: 23,
-      });
-    }
     return;
   }
   const { error } = await (await db()).auth.verifyOtp({ phone, token: code, type: "sms" });
@@ -163,7 +145,6 @@ export async function verifyCode(phone: string, code: string) {
 }
 
 export async function isSignedIn(): Promise<boolean> {
-  if (PREVIEW) return true;
   if (DEMO) return demoPhone !== null || demoRead() !== null;
   const { data } = await (await db()).auth.getSession();
   return data.session !== null;
@@ -265,8 +246,7 @@ export async function getSubscription(): Promise<Subscription | null> {
     sendWindows: [windowForHour(row.send_hour)],
     timezone: row.timezone,
     status,
-    // current_prompt_index is the prompt they're ON (1-based), so finished = one less.
-    promptsDone: Math.max(0, row.current_prompt_index - 1),
+    promptsDone: row.current_prompt_index,
   };
 }
 
@@ -399,167 +379,4 @@ export async function openBillingPortal() {
     return_url: `${window.location.origin}/guided-journal/account`,
   });
   window.location.assign(url);
-}
-
-/* ── Your mandala ── */
-
-export type PromptCategory = "inward" | "outward" | "growth";
-
-/** One revealed tile: the prompt that lit it and what you answered. */
-export interface MandalaTile {
-  /** Tile id on the 147-tile layout, e.g. "B-07". */
-  tileId: string;
-  /** 1-based, the order prompts were sent in. */
-  promptIndex: number;
-  category: PromptCategory;
-  prompt: string;
-  /** Your reply, or null if the prompt went out but wasn't answered (shouldn't happen for a lit tile). */
-  answer: string | null;
-  answeredAt: string | null;
-}
-
-export interface MandalaView {
-  displayName: string | null;
-  promptsDone: number;
-  /** The real artwork on the lit tiles only (every other tile is flat colour), rendered by the server. Null: draw plain tiles. */
-  imageUrl: string | null;
-  /** Only the tiles revealed so far; every other tile is still dark. */
-  tiles: MandalaTile[];
-}
-
-/**
- * The signed-in subscriber's mandala with the prompt and answer behind each lit
- * tile. Prompts and answers are server-side only (no read grant on `prompts` or
- * `messages`), so this goes through the texts service, which works out which tile
- * each prompt lit using the same per-person shuffle the Monday image uses.
- * Expected reply: { display_name, prompts_done, tiles: [{ tile_id, prompt_index,
- * category, prompt, answer, answered_at }] }.
- */
-export async function getMandalaView(): Promise<MandalaView> {
-  if (PREVIEW) {
-    const res = await fetch("/dev-preview/mandala.json");
-    if (!res.ok) {
-      throw new Error("No preview yet. In petalprogress-sms run: .venv/bin/python scripts/preview_random_mandala.py");
-    }
-    return res.json() as Promise<MandalaView>;
-  }
-  if (DEMO) return (await import("./demoMandala")).demoMandala(demoRead());
-
-  const r = await callApi<{
-    display_name: string | null;
-    prompts_done: number;
-    image_url: string | null;
-    tiles: {
-      tile_id: string;
-      prompt_index: number;
-      category: PromptCategory;
-      prompt: string;
-      answer: string | null;
-      answered_at: string | null;
-    }[];
-  }>("/mandala", {});
-  return {
-    displayName: r.display_name,
-    promptsDone: r.prompts_done,
-    imageUrl: r.image_url ?? null,
-    tiles: r.tiles.map((t) => ({
-      tileId: t.tile_id,
-      promptIndex: t.prompt_index,
-      category: t.category,
-      prompt: t.prompt,
-      answer: t.answer,
-      answeredAt: t.answered_at,
-    })),
-  };
-}
-
-/* ── Animated mandala ── */
-
-export interface MandalaAnimation {
-  /** "rendering": being made (takes ~15 s the first time); ask again in a few seconds. */
-  status: "ready" | "rendering" | "unavailable";
-  /** Animated WebP to play on the page. */
-  webpUrl?: string;
-  /** A GIF that downloads when opened, to save and share. */
-  gifUrl?: string;
-}
-
-let demoAnimationAsks = 0;
-
-/**
- * Start (or check on) the animated version of your mandala. The server draws it in the background
- * and, like the still, only the lit tiles carry artwork. Ask again every few seconds until "ready".
- */
-export async function getMandalaAnimation(): Promise<MandalaAnimation> {
-  if (PREVIEW) {
-    const there = (await fetch("/dev-preview/animated.webp", { method: "HEAD" })).ok;
-    return there
-      ? { status: "ready", webpUrl: "/dev-preview/animated.webp", gifUrl: "/dev-preview/animated.webp" }
-      : { status: "unavailable" };
-  }
-  if (DEMO) {
-    demoAnimationAsks += 1;
-    if (demoAnimationAsks < 3) return { status: "rendering" }; // pretend it takes a moment
-    return { status: "ready", webpUrl: "/demo/mandala-23-animated.webp", gifUrl: "/demo/mandala-23-animated.webp" };
-  }
-  const r = await callApi<{ status: MandalaAnimation["status"]; webp_url?: string; gif_url?: string }>(
-    "/mandala-animation",
-    {},
-  );
-  return { status: r.status, webpUrl: r.webp_url, gifUrl: r.gif_url };
-}
-
-/* ── Instagram feed (side panel) ── */
-
-export interface InstagramMedia {
-  type: "image" | "video";
-  url: string;
-  /** A still to show before a video plays. */
-  posterUrl?: string;
-}
-
-export interface InstagramPost {
-  id: string;
-  /** The post on instagram.com; "View on Instagram" opens this. */
-  permalink: string;
-  caption: string;
-  /** ISO date the post was published. */
-  postedAt: string;
-  /** One item, or several for a carousel. */
-  media: InstagramMedia[];
-}
-
-export interface InstagramPage {
-  posts: InstagramPost[];
-  /** Pass this back to get the next page; null when there are no more. */
-  next: string | null;
-}
-
-/**
- * One page of the posts shown in the side panel, newest first. Pass the previous page's `next` to scroll on.
- * The texts service decides WHICH posts qualify (so an older, unrelated post never appears here); this just
- * shows what it sends: { posts: [{ id, permalink, caption, posted_at, media: [{ type, url, poster_url }] }], next }.
- * That route isn't built yet, so until it is the panel quietly shows its empty state.
- */
-export async function getInstagramPosts(cursor: string | null = null): Promise<InstagramPage> {
-  if (DEMO) return (await import("./demoInstagram")).demoInstagram(cursor);
-  try {
-    const r = await callApi<{
-      posts: { id: string; permalink: string; caption?: string; posted_at: string; media: { type: "image" | "video"; url: string; poster_url?: string }[] }[];
-      next?: string | null;
-    }>("/instagram-posts", { cursor });
-    return {
-      next: r.next ?? null,
-      posts: r.posts.map((p) => ({
-        id: p.id,
-        permalink: p.permalink,
-        caption: p.caption ?? "",
-        postedAt: p.posted_at,
-        media: p.media.map((m) => ({ type: m.type, url: m.url, posterUrl: m.poster_url })),
-      })),
-    };
-  } catch (e) {
-    console.warn("Instagram posts unavailable:", e);
-    return { posts: [], next: null };
-  }
 }
